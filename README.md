@@ -173,6 +173,38 @@ RETRY_ON_FAIL=0 ./build-immortalwrt.sh  # 编挂了直接停，不做自动剔�
 | `CONFIG_DEVEL` / `CCACHE` / `TARGET_MULTI_PROFILE` / `TARGET_PER_DEVICE_ROOTFS` | 构建期开关，对成品无收益 |
 | `samba4` / `arpbind` / `autoreboot` / `https-dns-proxy` / `sentinel` | 个人偏好；`samba4`、`arpbind`、`autoreboot` 在 `apps-official.config` 里已有 |
 
+### 关于 USB 打印（`p910nd` 必须配 `printer-support`，2026-12-06 补）
+
+`apps-official.config` 里从 11-19 起就有 `p910nd` + `luci-app-p910nd`，但**设备实测是死的**：
+
+| 检查（2026-12-06 在 athena 上跑） | 结果 |
+|---|---|
+| `apk list --installed \| grep -iE 'printer\|p910nd'` | 只有 `p910nd`、`luci-app-p910nd`、中文翻译 |
+| `ls /lib/modules/*/usb/printer.ko*` | **无** |
+| `ls /dev/usb/lp*` | **无** |
+
+根因在 `package/kernel/linux/modules/usb.mk`：
+
+```makefile
+define KernelPackage/usb-printer
+  DEPENDS:=printer-support      # ← 缺这个门控包，kmod 会被 defconfig 静默剔除
+```
+
+`printer-support` 是 `package/system/hardware-support/Makefile` 里的 feature gate（分配 `lp` 组、
+装 `55-printer.json` hotplug 规则）。只写 `kmod-usb-printer=y` 而不带它，结果就是页面在、驱动不在。
+
+所以现在写全三行：
+
+```config
+CONFIG_PACKAGE_printer-support=y
+CONFIG_PACKAGE_kmod-usb-printer=y
+CONFIG_PACKAGE_p910nd=y
+```
+
+这条是 11-22 从配置上游 `ones20250/Openwrt-AX6600` 的 `fff6a7d9`（fix(printer)）学来的，
+他们 CI 里还加了断言：`kmod-usb-printer` 没进 `.config` 就 `::error::`。我们这边靠第 6 步的
+`missing_report` 兜底（会打 `✗ kmod-usb-printer`），没有额外加硬校验。
+
 ### 关于 WOL（只带 `etherwake`，不带 `wakeonlan`）
 
 `apps-official.config` 里只点名了两项：
